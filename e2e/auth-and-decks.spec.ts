@@ -51,3 +51,13 @@ test("shows an error for invalid credentials", async ({ page }) => {
   await expect(page.locator("p.notice[role=alert]")).toHaveText("電子郵件或密碼不正確。");
   await expect(page).toHaveURL(/\/login$/);
 });
+
+test("falls back to Google redirect when the browser blocks popups", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "open", { value: () => null });
+  });
+  await page.goto("/login");
+  await page.getByRole("button", { name: "使用 Google 登入" }).click();
+
+  await expect(page).toHaveURL(/127\.0\.0\.1:9099\/emulator\/auth\/handler/);
+});
