@@ -3,11 +3,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { updateProfile } from "firebase/auth";
-import { doc, serverTimestamp, updateDoc } from "firebase/firestore";
 import { Save, ShieldCheck, SlidersHorizontal, UserRound } from "lucide-react";
 import { useAuth } from "@/lib/firebase/auth-context";
-import { getFirebaseAuthErrorMessage } from "@/lib/firebase/auth";
-import { getFirestoreDb } from "@/lib/firebase/client";
+import { getFirebaseErrorMessage } from "@/lib/firebase/errors";
+import { getUserDisplayName, updateUserDisplayName } from "@/lib/firestore/profiles";
 import {
   defaultUserSettings,
   getUserSettings,
@@ -16,7 +15,7 @@ import {
 } from "@/lib/firestore/settings";
 
 export default function SettingsPage() {
-  const { user, loading } = useAuth();
+  const { user, loading, refreshUser } = useAuth();
   const router = useRouter();
   const [settings, setSettings] = useState<UserSettings>(defaultUserSettings);
   const [displayName, setDisplayName] = useState("");
@@ -30,15 +29,18 @@ export default function SettingsPage() {
   useEffect(() => {
     let active = true;
     if (user) {
-      void getUserSettings(user.uid).then((value) => {
+      void Promise.all([
+        getUserSettings(user.uid),
+        getUserDisplayName(user.uid),
+      ]).then(([value, storedDisplayName]) => {
         if (active) {
-          setDisplayName(user.displayName ?? "");
+          setDisplayName(storedDisplayName ?? user.displayName ?? "");
           setSettings(value);
           localStorage.setItem("lexiai:speechRate", String(value.speechRate));
           applyTheme(value.theme);
         }
       }).catch((error: unknown) => {
-        if (active) setMessage(getFirebaseAuthErrorMessage(error));
+        if (active) setMessage(getFirebaseErrorMessage(error));
       });
     }
     return () => { active = false; };
@@ -50,19 +52,16 @@ export default function SettingsPage() {
     setBusy(true);
     setMessage(null);
     try {
-      const cleanName = displayName.trim();
-      if (!cleanName || cleanName.length > 80) throw new Error("暱稱需為 1 到 80 個字元。");
-      await updateProfile(user, { displayName: cleanName });
-      await updateDoc(doc(getFirestoreDb(), "users", user.uid), {
-        displayName: cleanName,
-        updatedAt: serverTimestamp(),
-      });
+      const savedName = await updateUserDisplayName(user.uid, displayName);
+      await updateProfile(user, { displayName: savedName });
       await saveUserSettings(user.uid, settings);
+      await refreshUser();
+      setDisplayName(savedName);
       localStorage.setItem("lexiai:speechRate", String(settings.speechRate));
       applyTheme(settings.theme);
       setMessage("個人設定已儲存。");
     } catch (error) {
-      setMessage(getFirebaseAuthErrorMessage(error));
+      setMessage(getFirebaseErrorMessage(error));
     } finally {
       setBusy(false);
     }

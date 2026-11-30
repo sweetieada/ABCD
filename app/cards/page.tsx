@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Heart, Library, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/firebase/auth-context";
-import { getFirebaseAuthErrorMessage } from "@/lib/firebase/auth";
+import { getFirebaseErrorMessage } from "@/lib/firebase/errors";
 import { createCard, deleteCard, listCards, setCardFavorite, updateCard } from "@/lib/firestore/cards";
 import { listDecks } from "@/lib/firestore/decks";
 import type { Deck, Flashcard } from "@/types/models";
@@ -57,7 +57,7 @@ export default function CardsPage() {
           setCards(cardsByDeck.flat().filter((card) => !card.deleting));
         }
       } catch (error) {
-        if (active) setMessage(getFirebaseAuthErrorMessage(error));
+        if (active) setMessage(getFirebaseErrorMessage(error));
       }
     }
     void load();
@@ -92,7 +92,7 @@ export default function CardsPage() {
       await refresh();
       setMessage(wasEditing ? "單字卡已更新。" : "單字卡已加入字卡庫。");
     } catch (error) {
-      setMessage(getFirebaseAuthErrorMessage(error));
+      setMessage(getFirebaseErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -203,7 +203,7 @@ export default function CardsPage() {
       await setCardFavorite(user.uid, card.deckId, card.id, !card.favorite);
       setCards((items) => items.map((item) => item.id === card.id ? { ...item, favorite: !card.favorite } : item));
     } catch (error) {
-      setMessage(getFirebaseAuthErrorMessage(error));
+      setMessage(getFirebaseErrorMessage(error));
     }
   }
 
@@ -236,7 +236,7 @@ export default function CardsPage() {
       setCards((items) => items.filter((item) => item.id !== card.id));
       setMessage(`已刪除「${card.front}」。`);
     } catch (error) {
-      setMessage(getFirebaseAuthErrorMessage(error));
+      setMessage(getFirebaseErrorMessage(error));
     }
   }
 }

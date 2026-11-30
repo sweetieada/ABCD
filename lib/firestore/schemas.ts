@@ -3,6 +3,14 @@ import { z } from "zod";
 
 export const documentIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 
+export const profileInputSchema = z.object({
+  displayName: z
+    .string()
+    .trim()
+    .min(1, "顯示名稱不可空白。")
+    .max(80, "顯示名稱不可超過 80 個字元。"),
+});
+
 export const deckInputSchema = z.object({
   name: z.string().trim().min(1, "牌組名稱不可空白。").max(120, "牌組名稱不可超過 120 個字元。"),
   description: z.string().trim().max(1000, "牌組描述不可超過 1000 個字元。"),

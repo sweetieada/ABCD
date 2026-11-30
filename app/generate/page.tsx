@@ -11,7 +11,7 @@ import {
   Search,
 } from "lucide-react";
 import { useAuth } from "@/lib/firebase/auth-context";
-import { getFirebaseAuthErrorMessage } from "@/lib/firebase/auth";
+import { getFirebaseErrorMessage } from "@/lib/firebase/errors";
 import { listDecks } from "@/lib/firestore/decks";
 import {
   importVocabularyCards,
@@ -59,7 +59,7 @@ export default function GeneratePage() {
         setSelectedTopicId((current) => current || topicResult[0]?.id || "");
         setError(null);
       }).catch((loadError: unknown) => {
-        if (active) setError(getFirebaseAuthErrorMessage(loadError));
+        if (active) setError(getFirebaseErrorMessage(loadError));
       }).finally(() => {
         if (active) setCatalogLoading(false);
       });
@@ -128,7 +128,7 @@ export default function GeneratePage() {
       setMessage(`已將 ${result.savedCount} 張字卡加入「${targetDeck?.name ?? "字卡集"}」${skipped}。`);
       setSelectedCardWords(new Set());
     } catch (saveError) {
-      setError(getFirebaseAuthErrorMessage(saveError));
+      setError(getFirebaseErrorMessage(saveError));
     } finally {
       setSaving(false);
     }

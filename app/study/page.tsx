@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Heart, RotateCcw, Volume2 } from "lucide-react";
 import { useAuth } from "@/lib/firebase/auth-context";
-import { getFirebaseAuthErrorMessage } from "@/lib/firebase/auth";
+import { getFirebaseErrorMessage } from "@/lib/firebase/errors";
 import { listCards, recordStudyReview, setCardFavorite } from "@/lib/firestore/cards";
 import { listDecks } from "@/lib/firestore/decks";
 import type { Deck, Flashcard, StudyRating } from "@/types/models";
@@ -68,7 +68,7 @@ export default function StudyPage() {
             .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime()));
         }
       } catch (error) {
-        if (active) setMessage(getFirebaseAuthErrorMessage(error));
+        if (active) setMessage(getFirebaseErrorMessage(error));
       }
     }
     void initialize();
@@ -100,7 +100,7 @@ export default function StudyPage() {
         setIndex(0);
       }
     } catch (error) {
-      setMessage(getFirebaseAuthErrorMessage(error));
+      setMessage(getFirebaseErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -137,7 +137,7 @@ export default function StudyPage() {
         item.id === card.id ? { ...item, favorite: !item.favorite } : item,
       ));
     } catch (error) {
-      setMessage(getFirebaseAuthErrorMessage(error));
+      setMessage(getFirebaseErrorMessage(error));
     }
   }
 
@@ -160,7 +160,7 @@ export default function StudyPage() {
     try {
       await loadCards(nextDeckId);
     } catch (error) {
-      setMessage(getFirebaseAuthErrorMessage(error));
+      setMessage(getFirebaseErrorMessage(error));
     }
   }
 
