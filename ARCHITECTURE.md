@@ -1,220 +1,116 @@
-# Architecture & Engineering Guidelines (ARCHITECTURE.md)
+# LexiAI — Architecture
 
-> Project: **MemoCard Smart Flashcards** — paste notes or upload a PDF, let AI generate flashcards, and review them daily on a spaced-repetition (SM-2) schedule.
+LexiAI is a Traditional Chinese vocabulary-learning application built with the
+Next.js App Router, React, strict TypeScript, Firebase Authentication, and
+Cloud Firestore. The topic catalog is a fixed dataset and does not use AI.
 
----
+## Product surfaces
 
-## 0. Product Scope
-
-### MVP (Sprint 1–3)
-| Priority | User Story |
+| Route | Responsibility |
 |---|---|
-| P0 | As a student, I can sign in with Email / Google and own my data |
-| P0 | As a student, I can create, edit, and delete decks and cards (front / back) |
-| P0 | As a student, I can enter review mode, flip a card, and grade it Again / Hard / Good / Easy |
-| P0 | The system schedules each card's next review with SM-2; the dashboard shows "N cards due today" |
-| P1 | As a student, I can paste notes and let AI generate draft cards, then confirm before saving them to a deck |
-| P1 | As a student, I can upload a PDF handout and let AI generate draft cards |
+| `/dashboard` | Review totals, daily goal, streak, seven-day activity, recommendations, recent decks, and quick flashcard cycling |
+| `/cards` | Deck/card library, search and filters, favorites, and CRUD |
+| `/study` | Card flip, speech, keyboard navigation, FSRS ratings, and session summary |
+| `/generate` | Search and preview 100 fixed vocabulary topics, then import selected cards into a personal deck |
+| `/quiz` | Multiple-choice, spelling, sentence-completion, and listening quizzes; saved answers and retry of missed words |
+| `/analytics` | Review and quiz trends, familiarity, deck progress, and missed words |
+| `/profile` | Unique cards reviewed today, this week, this month, and this year |
+| `/settings` | Display name, daily goals, new-word goal, speech rate, and theme |
 
-### Stretch Goals (Sprint 4+)
-- Learning stats: daily reviews, accuracy, streaks (Recharts)
-- Deck sharing: generate a public link so classmates can copy a deck in one click
-- AI examples / explanations: generate an example sentence or extra explanation for a card's back
-- CSV import / export (Anki-compatible)
+## Application structure
 
----
-
-## 1. Core Tech Stack
-
-| Category | Technology | Notes |
-|---|---|---|
-| Framework | **Next.js (App Router)** | React Server Components by default; add `"use client"` only for interactive components |
-| Language | **TypeScript (strict)** | No `any`; parse all external data into types with Zod |
-| Styling & UI | **Tailwind CSS + shadcn/ui** | Merge classes with `cn()`; card-flip animation via Tailwind transitions |
-| Database / Auth | **Supabase** (PostgreSQL, Auth, Storage, RLS) | Use `@supabase/ssr` for server and browser clients |
-| AI | **Claude API** (`@anthropic-ai/sdk`) | Server-side only; send PDFs to Claude directly as documents, no separate parser needed |
-| Validation | **Zod** + React Hook Form | Shared schemas for forms, AI output, and API input |
-| Charts | Recharts | Used on the stats page |
-| Testing | **Vitest** (unit), **Playwright** (E2E) | |
-| Deployment | **Vercel** + Supabase Cloud | Auto-deploy on push to `main` |
-| Code Style | ESLint + Prettier | |
-
----
-
-## 2. Directory Structure & Responsibilities
-
-```
-├── app/
-│   ├── (auth)/                  # Route group: sign in, sign up, OAuth callback
-│   ├── (app)/                   # Route group: authenticated pages
-│   │   ├── dashboard/           # Home: cards due today, deck list
-│   │   ├── decks/[deckId]/      # Deck detail: card list and editing
-│   │   ├── review/[deckId]/     # Review mode
-│   │   ├── generate/            # AI card generation (paste text / upload PDF)
-│   │   └── stats/               # Learning stats (stretch goal)
-│   ├── api/
-│   │   └── generate/route.ts    # Route Handler: call Claude to generate draft cards
-│   ├── layout.tsx               # Root layout (fonts, theme, Toaster)
-│   └── globals.css              # Global styles and Tailwind
-├── components/
-│   ├── ui/                      # shadcn/ui primitives (do not change their logic)
-│   ├── common/                  # Shared site components (Header, EmptyState…)
-│   └── features/
-│       ├── deck/                # Deck presentational components
-│       ├── card/                # Card editor and flip components
-│       ├── review/              # Review flow components
-│       └── generate/            # AI draft preview and confirmation components
-├── lib/
-│   ├── supabase/
-│   │   ├── client.ts            # Browser Supabase client
-│   │   ├── server.ts            # Server Supabase client (reads cookies)
-│   │   └── middleware.ts        # Session refresh
-│   ├── ai/
-│   │   ├── claude.ts            # Anthropic client (server-only)
-│   │   ├── prompts.ts           # Prompt templates for card generation
-│   │   └── schemas.ts           # Zod schemas for AI output
-│   ├── srs/
-│   │   └── sm2.ts               # SM-2 algorithm (pure functions)
-│   ├── decks/                   # Deck data operations (Server Actions)
-│   ├── cards/                   # Card data operations (Server Actions)
-│   └── utils.ts                 # Shared helpers such as cn()
-├── types/
-│   ├── database.ts              # Generated by `supabase gen types`; do not edit by hand
-│   └── index.ts                 # Domain types (Deck, Card, ReviewGrade…)
-├── supabase/
-│   ├── migrations/              # SQL migrations (including RLS policies)
-│   └── seed.sql                 # Test data for local development
-├── tests/
-│   ├── unit/                    # Vitest: sm2, schemas, utils
-│   └── e2e/                     # Playwright: sign in → create deck → review flow
-└── middleware.ts                # Next.js middleware: protects (app) routes
+```text
+app/                  Routes and API Route Handlers
+components/           Shared app shell and navigation
+lib/firebase/         Browser Firebase initialization and authentication
+lib/firestore/        Validated Firestore operations and seed data
+lib/reviews/          Pure review-period/statistics helpers
+lib/srs/              Pure FSRS integration
+types/                Domain models
+tests/                Vitest unit and Firestore Rules tests
+e2e/                  Emulator-backed Playwright journeys
 ```
 
-### Core Architecture Principles
-1. **Presentational components**: `components/` never calls Supabase or Claude directly. Data is fetched in Server Components or Server Actions and passed down as props.
-2. **Business logic lives in `lib/`**: e.g. grading a review → `lib/srs/sm2.ts` computes the new state → `lib/cards/` writes it back.
-3. **Server boundary**: `lib/ai/` and any file using the service role key must start with `import "server-only"`.
-4. **Validate external data first**: form input, AI output, and URL params all go through Zod.
-5. **AI output is a draft**: show AI results for the user to confirm or edit; write to the database only after they click "Add to deck".
+UI copy is Traditional Chinese (`zh-TW`). Interactive route components own
+presentation and form state; Firestore access and scheduling logic live in
+`lib/`.
 
----
+## Firestore data and access
 
-## 3. Data Model (Supabase / PostgreSQL)
+All private data is rooted at the authenticated UID:
 
-```sql
--- User profile (maps to auth.users)
-profiles (
-  id          uuid primary key references auth.users,
-  display_name text,
-  created_at  timestamptz default now()
-)
-
--- Decks
-decks (
-  id          uuid primary key default gen_random_uuid(),
-  user_id     uuid not null references profiles(id) on delete cascade,
-  name        text not null,
-  description text,
-  is_public   boolean default false,
-  created_at  timestamptz default now()
-)
-
--- Cards (including SM-2 state)
-cards (
-  id           uuid primary key default gen_random_uuid(),
-  deck_id      uuid not null references decks(id) on delete cascade,
-  front        text not null,
-  back         text not null,
-  ease_factor  real not null default 2.5,
-  interval_days int not null default 0,
-  repetitions  int not null default 0,
-  due_at       timestamptz not null default now(),
-  created_at   timestamptz default now()
-)
-
--- Review log (for stats)
-reviews (
-  id          uuid primary key default gen_random_uuid(),
-  card_id     uuid not null references cards(id) on delete cascade,
-  user_id     uuid not null references profiles(id) on delete cascade,
-  grade       smallint not null check (grade between 0 and 5),
-  reviewed_at timestamptz default now()
-)
+```text
+users/{uid}
+  displayName, createdAt, updatedAt
+  vocabularyCatalog/{topicId}
+    topic metadata and 50 fixed vocabulary cards
+  decks/{deckId}
+    name, description, category, deleting, createdAt, updatedAt
+    cards/{cardId}
+      front, back, vocabulary fields, fsrs, dueAt, createdAt, updatedAt
+      reviews/{reviewId}
+        grade, rating, reviewedAt, scheduledAt
+  settings/preferences
+  quizSessions/{sessionId}
+    answers/{answerId}
 ```
 
-### RLS Rules
-- Every table has `enable row level security`.
-- `decks`: read/write only when `user_id = auth.uid()`; readable by any signed-in user when `is_public = true`.
-- `cards`: access is determined by the owning `decks.user_id`.
-- `reviews`: users can only read/write their own records.
+`firestore.rules` defaults to deny and checks UID ownership, allowed fields,
+field ranges, and server timestamps. The topic catalog is copied into each
+user's private namespace; no public/shared catalog or cross-account reads are
+enabled. Reviews and quiz answers are immutable.
+Deck/card deletion uses a deletion marker and bounded batches so child records
+are removed safely. No public deck sharing is enabled.
 
----
+Profile photos are stored at `users/{uid}/profile/avatar` in Cloud Storage.
+`storage.rules` limits access to the authenticated owner and accepts non-empty
+JPEG, PNG, or WebP images up to 5 MB. Firebase Storage must be enabled for the
+target project.
 
-## 4. Core Flows
+The TOEIC intermediate starter deck is created on first authenticated
+dashboard visit. It has a stable document ID and version; existing seed data
+is not overwritten.
 
-### 4.1 AI Card Generation
+## Spaced repetition and metrics
+
+`lib/srs/fsrs.ts` wraps `ts-fsrs`; it does not implement a custom memory
+formula. Ratings map to FSRS `Again`, `Hard`, and `Good`. Card scheduling
+state is stored in each card's `fsrs` field, while every accepted review is
+appended to the card's immutable `reviews` subcollection. A Firestore
+transaction uses a caller-generated review ID to make repeated submissions
+idempotent.
+
+Dashboard and analytics definitions:
+
+- Due cards have `dueAt <= now`.
+- Mastered cards have FSRS stability (or legacy interval) of at least 21 days.
+- Profile counts distinct cards with a review event in each local-calendar
+  period.
+- Quiz accuracy is correct answers divided by all recorded answers.
+- Learning streaks use consecutive local calendar days with at least one
+  review event.
+
+## Environment and deployment
+
+Copy `.env.example` to `.env.local` for local work. Firebase Web App values
+are public client configuration; never put service-account credentials in
+client configuration. Enable the required sign-in providers and add
+local/deployed domains in Firebase Authentication.
+
+Set Firebase Web App variables in Vercel. Deploy only after confirming the
+target Firebase project:
+
+```bash
+firebase deploy --only firestore:rules,firestore:indexes --project <project-id>
 ```
-User pastes text / uploads PDF
-  → POST /api/generate (check auth, limit text length and PDF size)
-  → lib/ai/claude.ts calls Claude and requests JSON: [{ front, back }]
-  → lib/ai/schemas.ts validates with Zod (on failure, return an error and save nothing)
-  → Frontend shows the draft list; user can edit / delete cards
-  → Click "Add to deck" → Server Action batch-inserts into cards
-```
-- Store the model name in the `ANTHROPIC_MODEL` environment variable so it is easy to switch.
-- Generate at most 30 cards per request to keep costs under control.
 
-### 4.2 Review (SM-2)
-```
-Query cards where due_at <= now() → show front → flip
-  → User grades the card (Again = 1, Hard = 3, Good = 4, Easy = 5)
-  → sm2(state, grade) returns the new { ease_factor, interval_days, repetitions, due_at }
-  → Update cards and insert a row into reviews
-```
-- `sm2()` is a pure function: old state + grade in, new state out. It reads no external state; `now` is passed in as a parameter for testability.
+Firebase Emulator tests use the demo project and do not access the production
+database. Emulator commands require Java; Playwright also requires Chromium.
 
----
+## Known gaps
 
-## 5. Environment Variables
-
-| Variable | Purpose | Safe for frontend? |
-|---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL | Yes |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase public key (protected by RLS) | Yes |
-| `SUPABASE_SERVICE_ROLE_KEY` | Admin key | **No** |
-| `ANTHROPIC_API_KEY` | Claude API key | **No** |
-| `ANTHROPIC_MODEL` | Claude model to use | No |
-
-- Use `.env.local` locally, and commit a `.env.example` with no real values.
-- Set production secrets in Vercel Environment Variables.
-
----
-
-## 6. Testing Strategy
-
-| Level | Tool | Must Cover |
-|---|---|---|
-| Unit | Vitest | `sm2()` interval changes for each grade and the 1.3 ease-factor floor; success / failure cases for the AI output schema |
-| Integration | Vitest + local Supabase | RLS: user A cannot read user B's decks |
-| E2E | Playwright | Sign in → create deck → add cards → complete one review session |
-
-- Always mock AI calls in tests; never hit the real API.
-
----
-
-## 7. Development Workflow
-
-- **Branches**: `main` is protected; feature branches are named `feat/<summary>` or `fix/<summary>`.
-- **PRs**: at least one teammate review; CI must pass lint, typecheck, and test.
-- **Commits**: Conventional Commits, e.g. `feat(review): add SM-2 grading buttons`.
-- **Schema changes**: only through new files in `supabase/migrations/`, then regenerate `types/database.ts`.
-
-### Common Commands
-| Command | Purpose |
-|---|---|
-| `npm run dev` | Start the dev server |
-| `npm run lint` | ESLint check |
-| `npm run typecheck` | `tsc --noEmit` |
-| `npm run test` | Vitest unit tests |
-| `npm run test:e2e` | Playwright E2E tests |
-| `npx supabase gen types typescript --local > types/database.ts` | Regenerate database types |
+- Account deletion is not implemented. Securely deleting Firebase Auth users
+  and all owned Firestore data requires a configured server-side Firebase
+  Admin identity; no such credential is included.
+- Firestore reads for some dashboards load review subcollections per card;
+  larger libraries may need denormalized activity summaries.
