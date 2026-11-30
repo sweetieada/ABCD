@@ -7,17 +7,18 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/firebase/auth-context";
-import { getFirebaseAuthErrorMessage } from "@/lib/firebase/auth";
+import { getFirebaseErrorMessage } from "@/lib/firebase/errors";
 import { getFirebaseStorage } from "@/lib/firebase/client";
-import { listCards, listReviewsBetween } from "@/lib/firestore/cards";
-import { listDecks } from "@/lib/firestore/decks";
+import {
+  loadReviewActivitiesBetween,
+  loadUserDecksAndCards,
+} from "@/lib/firestore/activity";
 import { getAvatarFileValidationError } from "@/lib/profile/avatar";
 import {
   countReviewedCards,
   getReviewPeriods,
   type ReviewStats,
 } from "@/lib/reviews/stats";
-import type { ReviewActivity } from "@/lib/reviews/stats";
 
 export default function ProfilePage() {
   const { user, loading, refreshUser } = useAuth();
@@ -40,34 +41,16 @@ export default function ProfilePage() {
       setError(null);
       try {
         const periods = getReviewPeriods(new Date());
-        const decks = (await listDecks(user.uid)).filter((deck) => !deck.deleting);
-        const cardsByDeck = await Promise.all(
-          decks.map((deck) => listCards(user.uid, deck.id)),
+        const { cards } = await loadUserDecksAndCards(user.uid);
+        const activities = await loadReviewActivitiesBetween(
+          user.uid,
+          cards,
+          periods.thisYear.start,
+          periods.thisYear.end,
         );
-        const cards = cardsByDeck.flat().filter((card) => !card.deleting);
-        const activities: ReviewActivity[] = [];
-        for (let offset = 0; offset < cards.length; offset += 10) {
-          const batch = cards.slice(offset, offset + 10);
-          const activitiesByCard = await Promise.all(
-            batch.map(async (card) => {
-              const reviews = await listReviewsBetween(
-                user.uid,
-                card.deckId,
-                card.id,
-                periods.thisYear.start,
-                periods.thisYear.end,
-              );
-              return reviews.map((review): ReviewActivity => ({
-                cardId: `${card.deckId}/${card.id}`,
-                reviewedAt: review.reviewedAt,
-              }));
-            }),
-          );
-          activities.push(...activitiesByCard.flat());
-        }
         if (active) setStats(countReviewedCards(activities, periods));
       } catch (loadError) {
-        if (active) setError(getFirebaseAuthErrorMessage(loadError));
+        if (active) setError(getFirebaseErrorMessage(loadError));
       }
     }
 
@@ -116,7 +99,7 @@ export default function ProfilePage() {
       await refreshUser();
       setAvatarMessage("大頭照已更新。");
     } catch (uploadError) {
-      setAvatarError(getFirebaseAuthErrorMessage(uploadError));
+      setAvatarError(getFirebaseErrorMessage(uploadError));
     } finally {
       setAvatarBusy(false);
       if (avatarInput.current) avatarInput.current.value = "";
@@ -145,7 +128,7 @@ export default function ProfilePage() {
       await refreshUser();
       setAvatarMessage("已移除大頭照。");
     } catch (removeError) {
-      setAvatarError(getFirebaseAuthErrorMessage(removeError));
+      setAvatarError(getFirebaseErrorMessage(removeError));
     } finally {
       setAvatarBusy(false);
     }

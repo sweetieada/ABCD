@@ -11,14 +11,18 @@ import {
   Timestamp,
   updateDoc,
   where,
-  writeBatch,
 } from "firebase/firestore";
 import { getFirestoreDb } from "@/lib/firebase/client";
+import {
+  assertDocumentIds,
+  buildInitialCardDocument,
+  commitBatchDeletes,
+  normalizeWordKey,
+} from "@/lib/firestore/helpers";
 import {
   cardInputSchema,
   cardScheduleSchema,
   cardUpdateSchema,
-  documentIdSchema,
   reviewGradeSchema,
   storedCardSchema,
   storedReviewSchema,
@@ -31,8 +35,6 @@ import type {
   VocabularyCardInput,
 } from "@/types/models";
 import { nextFsrsReview, toFsrsCardState } from "@/lib/srs/fsrs";
-
-const batchSize = 450;
 
 function cardCollection(uid: string, deckId: string) {
   return collection(getFirestoreDb(), "users", uid, "decks", deckId, "cards");
@@ -71,23 +73,33 @@ function decodeCard(id: string, value: unknown): Flashcard {
   };
 }
 
+function decodeReview(id: string, value: unknown): Review {
+  const parsed = storedReviewSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new Error("資料庫中的複習紀錄格式不正確。");
+  }
+  return {
+    id,
+    grade: parsed.data.grade,
+    reviewedAt: parsed.data.reviewedAt.toDate(),
+  };
+}
+
 export async function listCards(uid: string, deckId: string) {
-  const parsedUid = documentIdSchema.safeParse(uid);
-  const parsedDeckId = documentIdSchema.safeParse(deckId);
-  if (!parsedUid.success || !parsedDeckId.success) throw new Error("牌組識別資料無效。");
+  assertDocumentIds([uid, deckId], "牌組識別資料無效。");
 
   const cardsQuery = query(
     cardCollection(uid, deckId),
     orderBy("createdAt", "asc"),
   );
   const snapshot = await getDocs(cardsQuery);
-  return snapshot.docs.map((item) => decodeCard(item.id, item.data()));
+  return snapshot.docs.map((item) =>
+    decodeCard(item.id, item.data({ serverTimestamps: "estimate" })),
+  );
 }
 
 export async function listDueCards(uid: string, deckId: string, now = new Date()) {
-  const parsedUid = documentIdSchema.safeParse(uid);
-  const parsedDeckId = documentIdSchema.safeParse(deckId);
-  if (!parsedUid.success || !parsedDeckId.success) throw new Error("牌組識別資料無效。");
+  assertDocumentIds([uid, deckId], "牌組識別資料無效。");
 
   const dueCardsQuery = query(
     cardCollection(uid, deckId),
@@ -96,7 +108,9 @@ export async function listDueCards(uid: string, deckId: string, now = new Date()
     orderBy("dueAt", "asc"),
   );
   const snapshot = await getDocs(dueCardsQuery);
-  return snapshot.docs.map((item) => decodeCard(item.id, item.data()));
+  return snapshot.docs.map((item) =>
+    decodeCard(item.id, item.data({ serverTimestamps: "estimate" })),
+  );
 }
 
 export async function createCard(
@@ -104,45 +118,25 @@ export async function createCard(
   deckId: string,
   input: VocabularyCardInput,
 ) {
-  const parsedUid = documentIdSchema.safeParse(uid);
-  const parsedDeckId = documentIdSchema.safeParse(deckId);
+  assertDocumentIds([uid, deckId], "牌組識別資料無效。");
   const parsedInput = cardInputSchema.safeParse(input);
-  if (!parsedUid.success || !parsedDeckId.success) throw new Error("牌組識別資料無效。");
   if (!parsedInput.success) {
     throw new Error(parsedInput.error.issues[0]?.message ?? "卡片資料無效。");
   }
+
+  const targetKey = normalizeWordKey(parsedInput.data.front);
   const existingCards = await getDocs(cardCollection(uid, deckId));
-  if (existingCards.docs.some((item) =>
-    typeof item.data().front === "string"
-      && item.data().front.trim().toLocaleLowerCase("en-US")
-        === parsedInput.data.front.trim().toLocaleLowerCase("en-US"),
-  )) {
+  if (existingCards.docs.some((item) => {
+    const front = item.data().front;
+    return typeof front === "string" && normalizeWordKey(front) === targetKey;
+  })) {
     throw new Error("這個字卡集已有相同單字。");
   }
 
-  const reference = await addDoc(cardCollection(uid, deckId), {
-    ...parsedInput.data,
-    meaningZh: parsedInput.data.meaningZh ?? parsedInput.data.back,
-    fsrs: {
-      due: Timestamp.fromDate(new Date()),
-      stability: 0,
-      difficulty: 0,
-      elapsedDays: 0,
-      scheduledDays: 0,
-      learningSteps: 0,
-      repetitions: 0,
-      lapses: 0,
-      state: 0,
-    },
-    deckId,
-    easeFactor: 2.5,
-    intervalDays: 0,
-    repetitions: 0,
-    dueAt: serverTimestamp(),
-    deleting: false,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  const reference = await addDoc(
+    cardCollection(uid, deckId),
+    buildInitialCardDocument(deckId, parsedInput.data),
+  );
   return reference.id;
 }
 
@@ -152,24 +146,18 @@ export async function updateCard(
   cardId: string,
   input: Partial<VocabularyCardInput>,
 ) {
-  const parsedUid = documentIdSchema.safeParse(uid);
-  const parsedDeckId = documentIdSchema.safeParse(deckId);
-  const parsedCardId = documentIdSchema.safeParse(cardId);
+  assertDocumentIds([uid, deckId, cardId], "卡片識別資料無效。");
   const parsedInput = cardUpdateSchema.safeParse(input);
-  if (!parsedUid.success || !parsedDeckId.success || !parsedCardId.success) {
-    throw new Error("卡片識別資料無效。");
-  }
   if (!parsedInput.success) {
     throw new Error(parsedInput.error.issues[0]?.message ?? "卡片資料無效。");
   }
   if (parsedInput.data.front) {
+    const targetKey = normalizeWordKey(parsedInput.data.front);
     const cards = await getDocs(cardCollection(uid, deckId));
-    if (cards.docs.some((item) =>
-      item.id !== cardId
-      && typeof item.data().front === "string"
-      && item.data().front.trim().toLocaleLowerCase("en-US")
-        === parsedInput.data.front?.trim().toLocaleLowerCase("en-US"),
-    )) {
+    if (cards.docs.some((item) => {
+      const front = item.data().front;
+      return item.id !== cardId && typeof front === "string" && normalizeWordKey(front) === targetKey;
+    })) {
       throw new Error("這個字卡集已有相同單字。");
     }
   }
@@ -189,8 +177,7 @@ export async function setCardFavorite(
   cardId: string,
   favorite: boolean,
 ) {
-  const parsedIds = [uid, deckId, cardId].every((id) => documentIdSchema.safeParse(id).success);
-  if (!parsedIds) throw new Error("卡片識別資料無效。");
+  assertDocumentIds([uid, deckId, cardId], "卡片識別資料無效。");
   await updateDoc(doc(cardCollection(uid, deckId), cardId), {
     favorite,
     updatedAt: serverTimestamp(),
@@ -205,9 +192,7 @@ export async function recordStudyReview(
   reviewId: string,
   now = new Date(),
 ) {
-  const parsedIds = [uid, deckId, cardId, reviewId]
-    .every((id) => documentIdSchema.safeParse(id).success);
-  if (!parsedIds) throw new Error("複習資料識別碼無效。");
+  assertDocumentIds([uid, deckId, cardId, reviewId], "複習資料識別碼無效。");
 
   const database = getFirestoreDb();
   const cardRef = doc(cardCollection(uid, deckId), cardId);
@@ -217,7 +202,7 @@ export async function recordStudyReview(
     if (existingReview.exists()) return reviewId;
     const snapshot = await transaction.get(cardRef);
     if (!snapshot.exists()) throw new Error("找不到要複習的單字卡。");
-    const parsedCard = storedCardSchema.safeParse(snapshot.data());
+    const parsedCard = storedCardSchema.safeParse(snapshot.data({ serverTimestamps: "estimate" }));
     if (!parsedCard.success) throw new Error("資料庫中的字卡資料格式不正確。");
     if (parsedCard.data.deleting) throw new Error("這張單字卡正在刪除，無法複習。");
 
@@ -276,14 +261,9 @@ export async function recordReview(
     dueAt: Date;
   },
 ) {
-  const parsedUid = documentIdSchema.safeParse(uid);
-  const parsedDeckId = documentIdSchema.safeParse(deckId);
-  const parsedCardId = documentIdSchema.safeParse(cardId);
+  assertDocumentIds([uid, deckId, cardId], "卡片識別資料無效。");
   const parsedGrade = reviewGradeSchema.safeParse(grade);
   const parsedSchedule = cardScheduleSchema.safeParse(nextSchedule);
-  if (!parsedUid.success || !parsedDeckId.success || !parsedCardId.success) {
-    throw new Error("卡片識別資料無效。");
-  }
   if (!parsedGrade.success) throw new Error("複習評分必須介於 0 到 5。");
   if (!parsedSchedule.success) {
     throw new Error("新的複習排程資料無效。");
@@ -296,7 +276,7 @@ export async function recordReview(
   await runTransaction(database, async (transaction) => {
     const card = await transaction.get(cardRef);
     if (!card.exists()) throw new Error("找不到要複習的卡片。");
-    const storedCard = storedCardSchema.safeParse(card.data());
+    const storedCard = storedCardSchema.safeParse(card.data({ serverTimestamps: "estimate" }));
     if (!storedCard.success) throw new Error("資料庫中的卡片資料格式不正確。");
     if (storedCard.data.deleting) throw new Error("這張卡片正在刪除，無法新增複習紀錄。");
 
@@ -313,52 +293,28 @@ export async function recordReview(
 }
 
 export async function deleteCard(uid: string, deckId: string, cardId: string) {
-  const parsedUid = documentIdSchema.safeParse(uid);
-  const parsedDeckId = documentIdSchema.safeParse(deckId);
-  const parsedCardId = documentIdSchema.safeParse(cardId);
-  if (!parsedUid.success || !parsedDeckId.success || !parsedCardId.success) {
-    throw new Error("卡片識別資料無效。");
-  }
+  assertDocumentIds([uid, deckId, cardId], "卡片識別資料無效。");
 
   const database = getFirestoreDb();
   const cardRef = doc(cardCollection(uid, deckId), cardId);
   await updateDoc(cardRef, { deleting: true, updatedAt: serverTimestamp() });
 
   const reviews = await getDocs(collection(cardRef, "reviews"));
-  for (let offset = 0; offset < reviews.docs.length; offset += batchSize) {
-    const batch = writeBatch(database);
-    for (const review of reviews.docs.slice(offset, offset + batchSize)) {
-      batch.delete(review.ref);
-    }
-    await batch.commit();
-  }
+  await commitBatchDeletes(database, reviews.docs.map((review) => review.ref));
   await deleteDoc(cardRef);
 }
 
 export async function listReviews(uid: string, deckId: string, cardId: string) {
-  const parsedUid = documentIdSchema.safeParse(uid);
-  const parsedDeckId = documentIdSchema.safeParse(deckId);
-  const parsedCardId = documentIdSchema.safeParse(cardId);
-  if (!parsedUid.success || !parsedDeckId.success || !parsedCardId.success) {
-    throw new Error("卡片識別資料無效。");
-  }
+  assertDocumentIds([uid, deckId, cardId], "卡片識別資料無效。");
 
   const reviewsQuery = query(
     collection(doc(cardCollection(uid, deckId), cardId), "reviews"),
     orderBy("reviewedAt", "desc"),
   );
   const snapshot = await getDocs(reviewsQuery);
-  return snapshot.docs.map((item): Review => {
-    const parsed = storedReviewSchema.safeParse(item.data());
-    if (!parsed.success) {
-      throw new Error("資料庫中的複習紀錄格式不正確。");
-    }
-    return {
-      id: item.id,
-      grade: parsed.data.grade,
-      reviewedAt: parsed.data.reviewedAt.toDate(),
-    };
-  });
+  return snapshot.docs.map((item) =>
+    decodeReview(item.id, item.data({ serverTimestamps: "estimate" })),
+  );
 }
 
 export async function listReviewsBetween(
@@ -368,12 +324,7 @@ export async function listReviewsBetween(
   start: Date,
   end: Date,
 ) {
-  const parsedUid = documentIdSchema.safeParse(uid);
-  const parsedDeckId = documentIdSchema.safeParse(deckId);
-  const parsedCardId = documentIdSchema.safeParse(cardId);
-  if (!parsedUid.success || !parsedDeckId.success || !parsedCardId.success) {
-    throw new Error("卡片識別資料無效。");
-  }
+  assertDocumentIds([uid, deckId, cardId], "卡片識別資料無效。");
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start >= end) {
     throw new Error("複習紀錄查詢期間無效。");
   }
@@ -384,15 +335,7 @@ export async function listReviewsBetween(
     where("reviewedAt", "<", end),
   );
   const snapshot = await getDocs(reviewsQuery);
-  return snapshot.docs.map((item): Review => {
-    const parsed = storedReviewSchema.safeParse(item.data());
-    if (!parsed.success) {
-      throw new Error("資料庫中的複習紀錄格式不正確。");
-    }
-    return {
-      id: item.id,
-      grade: parsed.data.grade,
-      reviewedAt: parsed.data.reviewedAt.toDate(),
-    };
-  });
+  return snapshot.docs.map((item) =>
+    decodeReview(item.id, item.data({ serverTimestamps: "estimate" })),
+  );
 }

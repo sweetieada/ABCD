@@ -4,14 +4,16 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAuth } from "@/lib/firebase/auth-context";
-import { getFirebaseAuthErrorMessage } from "@/lib/firebase/auth";
-import { listCards, listReviewsBetween } from "@/lib/firestore/cards";
+import { getFirebaseErrorMessage } from "@/lib/firebase/errors";
+import {
+  loadDetailedReviewRecordsBetween,
+  loadUserDecksAndCards,
+  type DetailedReviewRecord,
+} from "@/lib/firestore/activity";
 import { listQuizResults } from "@/lib/firestore/analytics";
-import { listDecks } from "@/lib/firestore/decks";
-import { getReviewPeriods } from "@/lib/reviews/stats";
+import { calculateStreak, getReviewPeriods } from "@/lib/reviews/stats";
 import type { Deck, Flashcard } from "@/types/models";
 
-type ReviewData = { date: Date; cardId: string; grade: number };
 const chartColors = ["#654832", "#9b704d", "#c39a70", "#ddc2a2"];
 
 export default function AnalyticsPage() {
@@ -19,7 +21,7 @@ export default function AnalyticsPage() {
   const router = useRouter();
   const [cards, setCards] = useState<Flashcard[]>([]);
   const [decks, setDecks] = useState<Deck[]>([]);
-  const [reviews, setReviews] = useState<ReviewData[]>([]);
+  const [reviews, setReviews] = useState<DetailedReviewRecord[]>([]);
   const [quizAccuracy, setQuizAccuracy] = useState<number | null>(null);
   const [wrongWords, setWrongWords] = useState<{ word: string; errors: number }[]>([]);
   const [busy, setBusy] = useState(true);
@@ -36,25 +38,14 @@ export default function AnalyticsPage() {
       setBusy(true);
       setError(null);
       try {
-        const foundDecks = (await listDecks(user.uid)).filter((deck) => !deck.deleting);
-        const cardGroups = await Promise.all(foundDecks.map((deck) => listCards(user.uid, deck.id)));
-        const allCards = cardGroups.flat().filter((card) => !card.deleting);
-        const from = new Date();
-        from.setDate(from.getDate() - 365);
-        const allReviews: ReviewData[] = [];
-        for (let offset = 0; offset < allCards.length; offset += 10) {
-          const batch = allCards.slice(offset, offset + 10);
-          const results = await Promise.all(batch.map((card) =>
-            listReviewsBetween(user.uid, card.deckId, card.id, from, new Date()),
-          ));
-          batch.forEach((card, index) => {
-            allReviews.push(...results[index].map((review) => ({
-              date: review.reviewedAt,
-              cardId: `${card.deckId}/${card.id}`,
-              grade: review.grade,
-            })));
-          });
-        }
+        const periods = getReviewPeriods(new Date());
+        const { decks: foundDecks, cards: allCards } = await loadUserDecksAndCards(user.uid);
+        const allReviews = await loadDetailedReviewRecordsBetween(
+          user.uid,
+          allCards,
+          periods.thisYear.start,
+          periods.thisYear.end,
+        );
         const quizData = await listQuizResults(user.uid);
         const totalAnswers = quizData.sessions.reduce((sum, session) => sum + session.total, 0);
         const totalCorrect = quizData.sessions.reduce((sum, session) => sum + session.correct, 0);
@@ -72,7 +63,7 @@ export default function AnalyticsPage() {
             .sort((a, b) => b.errors - a.errors).slice(0, 5));
         }
       } catch (loadError) {
-        if (active) setError(getFirebaseAuthErrorMessage(loadError));
+        if (active) setError(getFirebaseErrorMessage(loadError));
       } finally {
         if (active) setBusy(false);
       }
@@ -106,14 +97,7 @@ export default function AnalyticsPage() {
     }).length },
     { name: "已掌握", value: mastered },
   ].filter((item) => item.value > 0);
-  const streakDays = new Set(reviews.map((review) => localDateKey(review.date)));
-  const checkDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  if (!streakDays.has(localDateKey(checkDate))) checkDate.setDate(checkDate.getDate() - 1);
-  let streak = 0;
-  while (streakDays.has(localDateKey(checkDate))) {
-    streak += 1;
-    checkDate.setDate(checkDate.getDate() - 1);
-  }
+  const streak = calculateStreak(reviews.map((review) => review.date), today);
 
   return (
     <main className="workspace-page">
@@ -136,8 +120,4 @@ export default function AnalyticsPage() {
       <p className="analytics-method-note">計算方式：已掌握＝FSRS stability ≥ 21 天；已學習＝今年至少一筆複習紀錄；正確率＝所有已完成測驗正確題數 ÷ 作答總題數。連續天數：{streak} 天。</p>
     </main>
   );
-}
-
-function localDateKey(date: Date) {
-  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 }

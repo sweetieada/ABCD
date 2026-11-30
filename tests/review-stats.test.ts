@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  calculateStreak,
   countReviewedCards,
   countReviewedCardsInPeriod,
   getReviewPeriods,
@@ -53,5 +54,22 @@ describe("review statistics", () => {
 
     expect(countReviewedCardsInPeriod(activities, periods.today)).toBe(2);
     expect(countReviewedCards(activities, periods).today).toBe(2);
+  });
+
+  it("calculates consecutive study streaks consistently across pages", () => {
+    const now = new Date(2026, 10, 25, 12);
+    expect(calculateStreak([
+      new Date(2026, 10, 25, 9),
+      new Date(2026, 10, 24, 18),
+      new Date(2026, 10, 23, 8),
+      new Date(2026, 10, 21, 8),
+    ], now)).toBe(3);
+
+    expect(calculateStreak([
+      new Date(2026, 10, 24, 18),
+      new Date(2026, 10, 23, 8),
+    ], now)).toBe(2);
+
+    expect(calculateStreak([], now)).toBe(0);
   });
 });

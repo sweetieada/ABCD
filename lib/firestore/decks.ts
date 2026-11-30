@@ -9,13 +9,11 @@ import {
   query,
   serverTimestamp,
   updateDoc,
-  writeBatch,
 } from "firebase/firestore";
 import { getFirestoreDb } from "@/lib/firebase/client";
-import { deckInputSchema, documentIdSchema, storedDeckSchema } from "@/lib/firestore/schemas";
+import { assertDocumentIds, commitBatchDeletes } from "@/lib/firestore/helpers";
+import { deckInputSchema, storedDeckSchema } from "@/lib/firestore/schemas";
 import type { Deck } from "@/types/models";
-
-const batchSize = 450;
 
 function decodeDeck(id: string, value: unknown): Deck {
   const parsed = storedDeckSchema.safeParse(value);
@@ -74,9 +72,8 @@ export async function createDeck(
   uid: string,
   input: { name: string; description: string; category?: "general" | "business" | "exam" },
 ) {
-  const parsedUid = documentIdSchema.safeParse(uid);
+  assertDocumentIds([uid], "使用者識別資料無效。");
   const parsedInput = deckInputSchema.safeParse(input);
-  if (!parsedUid.success) throw new Error("使用者識別資料無效。");
   if (!parsedInput.success) {
     throw new Error(parsedInput.error.issues[0]?.message ?? "牌組資料無效。");
   }
@@ -95,10 +92,8 @@ export async function updateDeck(
   deckId: string,
   input: { name: string; description: string; category?: "general" | "business" | "exam" },
 ) {
-  const parsedUid = documentIdSchema.safeParse(uid);
-  const parsedDeckId = documentIdSchema.safeParse(deckId);
+  assertDocumentIds([uid, deckId], "牌組識別資料無效。");
   const parsedInput = deckInputSchema.safeParse(input);
-  if (!parsedUid.success || !parsedDeckId.success) throw new Error("牌組識別資料無效。");
   if (!parsedInput.success) {
     throw new Error(parsedInput.error.issues[0]?.message ?? "牌組資料無效。");
   }
@@ -110,9 +105,7 @@ export async function updateDeck(
 }
 
 export async function deleteDeck(uid: string, deckId: string) {
-  const parsedUid = documentIdSchema.safeParse(uid);
-  const parsedDeckId = documentIdSchema.safeParse(deckId);
-  if (!parsedUid.success || !parsedDeckId.success) throw new Error("牌組識別資料無效。");
+  assertDocumentIds([uid, deckId], "牌組識別資料無效。");
 
   const database = getFirestoreDb();
   const deckRef = doc(database, "users", uid, "decks", deckId);
@@ -125,12 +118,6 @@ export async function deleteDeck(uid: string, deckId: string) {
     references.push(...reviews.docs.map((review) => review.ref), card.ref);
   }
 
-  for (let offset = 0; offset < references.length; offset += batchSize) {
-    const batch = writeBatch(database);
-    for (const reference of references.slice(offset, offset + batchSize)) {
-      batch.delete(reference);
-    }
-    await batch.commit();
-  }
+  await commitBatchDeletes(database, references);
   await deleteDoc(deckRef);
 }

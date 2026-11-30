@@ -8,7 +8,12 @@ import {
 import { z } from "zod";
 import bundledTopics from "@/lib/firestore/topic-vocabulary.json";
 import { getFirestoreDb } from "@/lib/firebase/client";
-import { cardInputSchema, documentIdSchema } from "@/lib/firestore/schemas";
+import {
+  assertDocumentIds,
+  buildInitialCardDocument,
+  normalizeWordKey,
+} from "@/lib/firestore/helpers";
+import { cardInputSchema } from "@/lib/firestore/schemas";
 import type { VocabularyCardInput } from "@/types/models";
 
 const catalogCardSchema = z.object({
@@ -38,8 +43,7 @@ function catalogCollection(uid: string) {
 }
 
 export async function listVocabularyTopics(uid: string): Promise<VocabularyTopic[]> {
-  const parsedUid = documentIdSchema.safeParse(uid);
-  if (!parsedUid.success) throw new Error("使用者識別資料無效。");
+  assertDocumentIds([uid], "使用者識別資料無效。");
 
   const database = getFirestoreDb();
   const reference = catalogCollection(uid);
@@ -81,11 +85,7 @@ export async function importVocabularyCards(
   deckId: string,
   cards: VocabularyCardInput[],
 ) {
-  const parsedUid = documentIdSchema.safeParse(uid);
-  const parsedDeckId = documentIdSchema.safeParse(deckId);
-  if (!parsedUid.success || !parsedDeckId.success) {
-    throw new Error("牌組識別資料無效。");
-  }
+  assertDocumentIds([uid, deckId], "牌組識別資料無效。");
   if (cards.length < 1 || cards.length > 50) {
     throw new Error("一次請選擇 1 到 50 張字卡。");
   }
@@ -103,42 +103,20 @@ export async function importVocabularyCards(
   const existingCards = await getDocs(cardCollection);
   const existingWords = new Set(existingCards.docs.flatMap((item) => {
     const front = item.data().front;
-    return typeof front === "string" ? [front.trim().toLocaleLowerCase("en-US")] : [];
+    return typeof front === "string" ? [normalizeWordKey(front)] : [];
   }));
   const batch = writeBatch(database);
   let savedCount = 0;
   let duplicateCount = 0;
 
   for (const card of validatedCards) {
-    const normalized = card.front.trim().toLocaleLowerCase("en-US");
+    const normalized = normalizeWordKey(card.front);
     if (existingWords.has(normalized)) {
       duplicateCount += 1;
       continue;
     }
     existingWords.add(normalized);
-    batch.set(doc(cardCollection), {
-      ...card,
-      meaningZh: card.meaningZh ?? card.back,
-      fsrs: {
-        due: new Date(),
-        stability: 0,
-        difficulty: 0,
-        elapsedDays: 0,
-        scheduledDays: 0,
-        learningSteps: 0,
-        repetitions: 0,
-        lapses: 0,
-        state: 0,
-      },
-      deckId,
-      easeFactor: 2.5,
-      intervalDays: 0,
-      repetitions: 0,
-      dueAt: serverTimestamp(),
-      deleting: false,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    batch.set(doc(cardCollection), buildInitialCardDocument(deckId, card));
     savedCount += 1;
   }
 
