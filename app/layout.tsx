@@ -1,18 +1,21 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { AuthProvider } from "@/lib/firebase/auth-context";
+import { AppFrame } from "@/components/app-frame";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "MemoCard 智慧閃卡",
-  description: "整理牌組，開始有效率的間隔複習。",
+  title: "Memory Card — AI 智慧字彙卡",
+  description: "以智慧字卡與間隔複習，打造你的英文單字學習節奏。",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <html lang="zh-Hant-TW">
       <body>
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          <AppFrame>{children}</AppFrame>
+        </AuthProvider>
       </body>
     </html>
   );

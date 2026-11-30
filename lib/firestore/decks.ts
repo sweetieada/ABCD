@@ -72,7 +72,7 @@ export function subscribeToDecks(
 
 export async function createDeck(
   uid: string,
-  input: { name: string; description: string },
+  input: { name: string; description: string; category?: "general" | "business" | "exam" },
 ) {
   const parsedUid = documentIdSchema.safeParse(uid);
   const parsedInput = deckInputSchema.safeParse(input);
@@ -93,7 +93,7 @@ export async function createDeck(
 export async function updateDeck(
   uid: string,
   deckId: string,
-  input: { name: string; description: string },
+  input: { name: string; description: string; category?: "general" | "business" | "exam" },
 ) {
   const parsedUid = documentIdSchema.safeParse(uid);
   const parsedDeckId = documentIdSchema.safeParse(deckId);

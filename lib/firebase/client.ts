@@ -2,6 +2,7 @@ import { getApp, getApps, initializeApp } from "firebase/app";
 import type { FirebaseOptions } from "firebase/app";
 import { connectAuthEmulator, getAuth } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
+import { connectStorageEmulator, getStorage } from "firebase/storage";
 
 const useEmulators = process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === "true";
 
@@ -15,6 +16,10 @@ function getFirebaseApp() {
     authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN ?? (useEmulators ? "localhost" : ""),
     projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ?? (useEmulators ? "demo-memocard" : ""),
     appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID ?? (useEmulators ? "demo-memocard-app" : ""),
+    storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+      ?? (process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID
+        ? `${process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID}.firebasestorage.app`
+        : useEmulators ? "demo-memocard.firebasestorage.app" : ""),
   };
   const missing = Object.entries(config)
     .filter(([, value]) => value.length === 0)
@@ -37,6 +42,7 @@ function getEmulatorHost() {
 
 let authInstance: ReturnType<typeof getAuth> | undefined;
 let firestoreInstance: ReturnType<typeof getFirestore> | undefined;
+let storageInstance: ReturnType<typeof getStorage> | undefined;
 
 export function getFirebaseAuth() {
   if (authInstance) return authInstance;
@@ -58,4 +64,14 @@ export function getFirestoreDb() {
     connectFirestoreEmulator(firestoreInstance, getEmulatorHost(), 8080);
   }
   return firestoreInstance;
+}
+
+export function getFirebaseStorage() {
+  if (storageInstance) return storageInstance;
+
+  storageInstance = getStorage(getFirebaseApp());
+  if (useEmulators) {
+    connectStorageEmulator(storageInstance, getEmulatorHost(), 9199);
+  }
+  return storageInstance;
 }

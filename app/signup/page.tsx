@@ -54,9 +54,9 @@ export default function SignupPage() {
     <main className="page-shell">
       <section className="panel stack">
         <header className="stack" style={{ gap: 6 }}>
-          <p style={{ margin: 0, color: "#64748b" }}>MemoCard 智慧閃卡</p>
+          <p className="eyebrow">Memory Card 智慧字彙學習</p>
           <h1 style={{ margin: 0 }}>建立帳號</h1>
-          <p style={{ margin: 0, color: "#64748b" }}>你的牌組與複習資料會存放在自己的帳號中。</p>
+          <p style={{ margin: 0, color: "var(--muted)" }}>建立帳號，開始你的個人化字彙學習旅程。</p>
         </header>
 
         {authError && <p className="notice" role="alert">{authError}</p>}

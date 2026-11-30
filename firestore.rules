@@ -33,8 +33,10 @@ service cloud.firestore {
     }
 
     function hasValidDeck(data) {
-      return hasExactFields(data, [
-          'name', 'description', 'deleting', 'createdAt', 'updatedAt'
+      return data.keys().hasAll(['name', 'description', 'deleting', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'name', 'description', 'category', 'seedVersion',
+          'deleting', 'createdAt', 'updatedAt'
         ])
         && data.name is string
         && data.name.size() >= 1
@@ -42,13 +44,44 @@ service cloud.firestore {
         && data.description is string
         && data.description.size() <= 1000
         && data.deleting is bool
+        && (!('category' in data) || data.category in ['general', 'business', 'exam'])
+        && (!('seedVersion' in data) || data.seedVersion is int)
+        && hasValidTimestamps(data);
+    }
+
+    function hasValidVocabularyTopic(data, topicId) {
+      return data.keys().hasAll([
+          'id', 'name', 'description', 'difficulty', 'category',
+          'cards', 'version', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'description', 'difficulty', 'category',
+          'cards', 'version', 'createdAt', 'updatedAt'
+        ])
+        && data.id == topicId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.description is string
+        && data.description.size() <= 500
+        && data.difficulty in ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
+        && data.category in ['general', 'business', 'exam']
+        && data.cards is list
+        && data.cards.size() == 50
+        && data.version == 1
         && hasValidTimestamps(data);
     }
 
     function hasValidCard(data, deckId) {
-      return hasExactFields(data, [
+      return data.keys().hasAll([
           'deckId', 'front', 'back', 'easeFactor', 'intervalDays',
           'repetitions', 'dueAt', 'deleting', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'deckId', 'front', 'back', 'partOfSpeech', 'phonetic', 'meaningZh',
+          'exampleEn', 'exampleZh', 'synonyms', 'difficulty', 'category',
+          'favorite', 'fsrs', 'easeFactor', 'intervalDays', 'repetitions',
+          'dueAt', 'deleting', 'createdAt', 'updatedAt'
         ])
         && data.deckId == deckId
         && data.front is string
@@ -68,15 +101,56 @@ service cloud.firestore {
         && data.repetitions <= 10000
         && data.dueAt is timestamp
         && data.deleting is bool
+        && (!('partOfSpeech' in data) || (
+          data.partOfSpeech is string
+          && data.partOfSpeech.size() >= 1
+          && data.partOfSpeech.size() <= 40
+        ))
+        && (!('phonetic' in data) || data.phonetic is string)
+        && (!('meaningZh' in data) || data.meaningZh is string)
+        && (!('exampleEn' in data) || data.exampleEn is string)
+        && (!('exampleZh' in data) || data.exampleZh is string)
+        && (!('synonyms' in data) || data.synonyms is list)
+        && (!('difficulty' in data) || data.difficulty in ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'])
+        && (!('category' in data) || data.category in ['general', 'business', 'exam'])
+        && (!('favorite' in data) || data.favorite is bool)
+        && (!('fsrs' in data) || hasValidFsrs(data.fsrs))
         && hasValidTimestamps(data);
     }
 
+    function hasValidFsrs(data) {
+      return data is map
+        && data.keys().hasAll([
+          'due', 'stability', 'difficulty', 'elapsedDays', 'scheduledDays',
+          'learningSteps', 'repetitions', 'lapses', 'state'
+        ])
+        && data.keys().hasOnly([
+          'due', 'stability', 'difficulty', 'elapsedDays', 'scheduledDays',
+          'learningSteps', 'repetitions', 'lapses', 'state', 'lastReview'
+        ])
+        && data.due is timestamp
+        && data.stability is number && data.stability >= 0
+        && data.difficulty is number && data.difficulty >= 0 && data.difficulty <= 10
+        && data.elapsedDays is number && data.elapsedDays >= 0
+        && data.scheduledDays is number && data.scheduledDays >= 0
+        && data.learningSteps is int && data.learningSteps >= 0
+        && data.repetitions is int && data.repetitions >= 0
+        && data.lapses is int && data.lapses >= 0
+        && data.state is int && data.state >= 0 && data.state <= 3
+        && (!('lastReview' in data) || data.lastReview is timestamp);
+    }
+
     function hasValidReview(data) {
-      return hasExactFields(data, ['grade', 'reviewedAt'])
+      return data.keys().hasAll(['grade', 'reviewedAt'])
+        && data.keys().hasOnly(['grade', 'reviewedAt', 'rating', 'scheduledAt', 'quizSessionId'])
         && data.grade is int
         && data.grade >= 0
         && data.grade <= 5
         && data.reviewedAt is timestamp
+        && data.reviewedAt is timestamp
+        && (!('rating' in data) || data.rating in ['again', 'hard', 'good'])
+        && (!('scheduledAt' in data) || data.scheduledAt is timestamp)
+        && (!('quizSessionId' in data) || data.quizSessionId is string)
         && data.reviewedAt == request.time;
     }
 
@@ -106,6 +180,15 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
 
+      match /vocabularyCatalog/{topicId} {
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && hasValidVocabularyTopic(request.resource.data, topicId)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+
       match /decks/{deckId} {
         allow read: if isOwner(uid);
         allow create: if isOwner(uid)
@@ -118,7 +201,7 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time
           && (!resource.data.deleting || request.resource.data.deleting)
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['name', 'description', 'deleting', 'updatedAt']);
+            .hasOnly(['name', 'description', 'category', 'seedVersion', 'deleting', 'updatedAt']);
         allow delete: if isOwner(uid);
 
         match /cards/{cardId} {
@@ -126,18 +209,25 @@ service cloud.firestore {
           allow create: if isOwner(uid)
             && deckAllowsWrites(uid, deckId)
             && hasValidCard(request.resource.data, deckId)
+            && 'partOfSpeech' in request.resource.data
             && request.resource.data.deleting == false
             && hasServerTimestamps(request.resource.data)
             && request.resource.data.dueAt == request.time;
           allow update: if isOwner(uid)
             && deckAllowsWrites(uid, deckId)
             && hasValidCard(request.resource.data, deckId)
+            && (
+              'partOfSpeech' in request.resource.data
+              || !('partOfSpeech' in resource.data)
+            )
             && request.resource.data.createdAt == resource.data.createdAt
             && request.resource.data.updatedAt == request.time
             && (!resource.data.deleting || request.resource.data.deleting)
             && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly([
                 'front', 'back', 'easeFactor', 'intervalDays', 'repetitions',
+                'partOfSpeech', 'phonetic', 'meaningZh', 'exampleEn', 'exampleZh',
+                'synonyms', 'difficulty', 'category', 'favorite', 'fsrs',
                 'dueAt', 'deleting', 'updatedAt'
               ]);
           allow delete: if isOwner(uid);
@@ -151,7 +241,76 @@ service cloud.firestore {
             allow delete: if isOwner(uid);
           }
         }
+
       }
+
+      match /settings/{settingsId} {
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && settingsId == 'preferences'
+          && request.resource.data.keys().hasAll([
+            'dailyGoal', 'newWordsPerDay', 'speechRate', 'theme', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'dailyGoal', 'newWordsPerDay', 'speechRate', 'theme', 'updatedAt'
+          ])
+          && request.resource.data.dailyGoal is int
+          && request.resource.data.dailyGoal >= 1
+          && request.resource.data.dailyGoal <= 200
+          && request.resource.data.newWordsPerDay is int
+          && request.resource.data.newWordsPerDay >= 1
+          && request.resource.data.newWordsPerDay <= 100
+          && request.resource.data.speechRate is number
+          && request.resource.data.speechRate >= 0.5
+          && request.resource.data.speechRate <= 1.5
+          && request.resource.data.theme in ['light', 'dark', 'system']
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isOwner(uid);
+      }
+
+      match /quizSessions/{sessionId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && request.resource.data.keys().hasAll([
+            'mode', 'total', 'correct', 'startedAt', 'completedAt', 'createdAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'mode', 'deckId', 'total', 'correct', 'startedAt', 'completedAt', 'createdAt'
+          ])
+          && request.resource.data.mode in [
+            'multiple-choice', 'spelling', 'sentence', 'listening'
+          ]
+          && request.resource.data.total is int
+          && request.resource.data.total >= 1 && request.resource.data.total <= 50
+          && request.resource.data.correct is int
+          && request.resource.data.correct >= 0
+          && request.resource.data.correct <= request.resource.data.total
+          && request.resource.data.startedAt is timestamp
+          && request.resource.data.completedAt == request.time
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+
+        match /answers/{answerId} {
+          allow read: if isOwner(uid);
+          allow create: if isOwner(uid)
+            && request.resource.data.keys().hasAll([
+              'cardId', 'correct', 'answer', 'responseTimeMs', 'createdAt'
+            ])
+            && request.resource.data.keys().hasOnly([
+              'cardId', 'correct', 'answer', 'responseTimeMs', 'createdAt'
+            ])
+            && request.resource.data.cardId is string
+            && request.resource.data.correct is bool
+            && request.resource.data.answer is string
+            && request.resource.data.answer.size() <= 500
+            && request.resource.data.responseTimeMs is int
+            && request.resource.data.responseTimeMs >= 0
+            && request.resource.data.responseTimeMs <= 3600000
+            && request.resource.data.createdAt == request.time;
+          allow update, delete: if false;
+        }
+      }
+
     }
 
     match /{document=**} {

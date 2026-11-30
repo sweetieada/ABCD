@@ -29,6 +29,26 @@ async function createDeck(database: TestFirestore, uid: string) {
   });
 }
 
+function vocabularyTopicDocument(id: string, cardCount = 50) {
+  return {
+    id,
+    name: "多益商務溝通｜中級",
+    description: "商務溝通主題精選 50 字。",
+    difficulty: "B1",
+    category: "business",
+    cards: Array.from({ length: cardCount }, (_, index) => ({
+      front: `word${index}`,
+      back: `翻譯${index}`,
+      partOfSpeech: "名詞",
+      difficulty: "B1",
+      category: "business",
+    })),
+    version: 1,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  };
+}
+
 describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("Firestore Security Rules", () => {
   beforeAll(async () => {
     const rules = await readFile(new URL("../firestore.rules", import.meta.url), "utf8");
@@ -74,6 +94,24 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("Firestore Security Rules"
     await assertSucceeds(deckRef.get());
   });
 
+  it("denies other accounts access to a user's vocabulary catalog", async () => {
+    const ownerDatabase = databaseFor("owner");
+    const otherDatabase = databaseFor("other");
+    const ownerTopic = ownerDatabase.doc("users/owner/vocabularyCatalog/topic-1");
+
+    await assertSucceeds(ownerTopic.set(vocabularyTopicDocument("topic-1")));
+    await assertSucceeds(ownerTopic.get());
+    await assertFails(otherDatabase.doc("users/owner/vocabularyCatalog/topic-1").get());
+    await assertFails(
+      otherDatabase.doc("users/owner/vocabularyCatalog/topic-2")
+        .set(vocabularyTopicDocument("topic-2")),
+    );
+    await assertFails(
+      ownerDatabase.doc("users/owner/vocabularyCatalog/topic-short")
+        .set(vocabularyTopicDocument("topic-short", 49)),
+    );
+  });
+
   it("rejects malformed or oversized data on both create and update", async () => {
     const database = databaseFor("owner");
     const deckRef = database.doc("users/owner/decks/deck-1");
@@ -115,20 +153,27 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("Firestore Security Rules"
     await assertSucceeds(createDeck(ownerDatabase, "owner"));
 
     const cardRef = ownerDatabase.doc("users/owner/decks/deck-1/cards/card-1");
+    const cardWithoutPartOfSpeech = {
+      deckId: "deck-1",
+      front: "問題",
+      back: "答案",
+      easeFactor: 2.5,
+      intervalDays: 0,
+      repetitions: 0,
+      dueAt: firebase.firestore.FieldValue.serverTimestamp(),
+      deleting: false,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    };
+    await assertFails(cardRef.set(cardWithoutPartOfSpeech));
     await assertSucceeds(
       cardRef.set({
-        deckId: "deck-1",
-        front: "問題",
-        back: "答案",
-        easeFactor: 2.5,
-        intervalDays: 0,
-        repetitions: 0,
-        dueAt: firebase.firestore.FieldValue.serverTimestamp(),
-        deleting: false,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        ...cardWithoutPartOfSpeech,
+        partOfSpeech: "noun",
       }),
     );
+    await assertFails(otherDatabase.doc("users/owner/decks/deck-1/cards/card-1").get());
+    await assertSucceeds(cardRef.get());
     await assertSucceeds(
       cardRef.update({
         easeFactor: 2.6,
@@ -157,6 +202,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("Firestore Security Rules"
         deckId: "deck-1",
         front: "問題",
         back: "答案",
+        partOfSpeech: "noun",
         easeFactor: 2.5,
         intervalDays: 0,
         repetitions: 0,
@@ -171,6 +217,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("Firestore Security Rules"
         deckId: "missing",
         front: "問題",
         back: "答案",
+        partOfSpeech: "noun",
         easeFactor: 2.5,
         intervalDays: 0,
         repetitions: 0,
@@ -204,6 +251,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("Firestore Security Rules"
         deckId: "deck-1",
         front: "問題",
         back: "答案",
+        partOfSpeech: "noun",
         easeFactor: 2.5,
         intervalDays: 0,
         repetitions: 0,
@@ -219,5 +267,40 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("Firestore Security Rules"
         updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
       }),
     );
+  });
+
+  it("protects user settings and quiz history", async () => {
+    const ownerDatabase = databaseFor("owner");
+    const otherDatabase = databaseFor("other");
+    const settings = ownerDatabase.doc("users/owner/settings/preferences");
+    const preferences = {
+      dailyGoal: 20,
+      newWordsPerDay: 10,
+      speechRate: 1,
+      theme: "system",
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    };
+    await assertSucceeds(settings.set(preferences));
+    await assertFails(otherDatabase.doc("users/owner/settings/preferences").get());
+
+    const session = ownerDatabase.doc("users/owner/quizSessions/session-1");
+    await assertSucceeds(session.set({
+      mode: "multiple-choice",
+      total: 1,
+      correct: 1,
+      startedAt: firebase.firestore.Timestamp.now(),
+      completedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+    }));
+    await assertSucceeds(session.collection("answers").doc("answer-1").set({
+      cardId: "card-1",
+      correct: true,
+      answer: "negotiate",
+      responseTimeMs: 1200,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+    }));
+    await assertFails(otherDatabase.doc("users/owner/quizSessions/session-1").get());
+
+    await assertFails(ownerDatabase.doc("users/owner/decks/deck-1/settings/preferences").set(preferences));
   });
 });

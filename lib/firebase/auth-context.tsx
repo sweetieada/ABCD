@@ -1,7 +1,7 @@
 "use client";
 
 import { onAuthStateChanged, type User } from "firebase/auth";
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { ensureUserProfile, getFirebaseAuthErrorMessage } from "@/lib/firebase/auth";
 import { getFirebaseAuth } from "@/lib/firebase/client";
 
@@ -9,6 +9,7 @@ type AuthContextValue = {
   user: User | null;
   loading: boolean;
   error: string | null;
+  refreshUser: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -55,7 +56,21 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
     };
   }, []);
 
-  const value = useMemo(() => ({ user, loading, error }), [user, loading, error]);
+  const refreshUser = useCallback(async () => {
+    const auth = getFirebaseAuth();
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      setUser(null);
+      return;
+    }
+    await currentUser.reload();
+    setUser(auth.currentUser);
+  }, []);
+
+  const value = useMemo(
+    () => ({ user, loading, error, refreshUser }),
+    [user, loading, error, refreshUser],
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -67,9 +67,9 @@ export default function LoginPage() {
     <main className="page-shell">
       <section className="panel stack">
         <header className="stack" style={{ gap: 6 }}>
-          <p style={{ margin: 0, color: "#64748b" }}>MemoCard 智慧閃卡</p>
+          <p className="eyebrow">Memory Card 智慧字彙學習</p>
           <h1 style={{ margin: 0 }}>登入</h1>
-          <p style={{ margin: 0, color: "#64748b" }}>登入後管理你的牌組與複習進度。</p>
+          <p style={{ margin: 0, color: "var(--muted)" }}>登入後開始建立你的字彙庫與學習節奏。</p>
         </header>
 
         {authError && <p className="notice" role="alert">{authError}</p>}

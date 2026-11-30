@@ -127,6 +127,9 @@ export function getFirebaseAuthErrorMessage(error: unknown) {
     "auth/weak-password": "密碼強度不足，請使用至少 8 個字元。",
     "permission-denied": "資料存取遭拒，請確認 Firestore 安全規則已部署。",
     "firestore/permission-denied": "資料存取遭拒，請確認 Firestore 安全規則已部署。",
+    "storage/unauthorized": "頭像存取遭拒，請確認 Storage 安全規則已部署。",
+    "storage/quota-exceeded": "Storage 容量已滿，請稍後再試。",
+    "storage/retry-limit-exceeded": "圖片上傳逾時，請檢查網路連線後再試。",
     unavailable: "目前無法連線到資料庫，請稍後再試。",
     "firestore/unavailable": "目前無法連線到資料庫，請稍後再試。",
   };

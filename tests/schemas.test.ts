@@ -14,6 +14,7 @@ describe("Firestore input schemas", () => {
     expect(deckInputSchema.parse({ name: "  英文  ", description: "  單字  " })).toEqual({
       name: "英文",
       description: "單字",
+      category: "general",
     });
   });
 
@@ -24,8 +25,16 @@ describe("Firestore input schemas", () => {
 
   it("rejects blank card sides and empty updates", () => {
     expect(cardInputSchema.safeParse({ front: "", back: "答案" }).success).toBe(false);
+    expect(cardInputSchema.safeParse({ front: "word", back: "單字" }).success).toBe(false);
+    expect(cardInputSchema.safeParse({ front: "word", back: "單字", partOfSpeech: "  " }).success).toBe(false);
+    expect(cardInputSchema.safeParse({
+      front: "word",
+      back: "單字",
+      partOfSpeech: "noun",
+    }).success).toBe(true);
     expect(cardUpdateSchema.safeParse({}).success).toBe(false);
     expect(cardUpdateSchema.safeParse({ front: "問題" }).success).toBe(true);
+    expect(cardUpdateSchema.safeParse({ partOfSpeech: "  " }).success).toBe(false);
   });
 
   it("accepts only integer review grades from zero through five", () => {
@@ -66,6 +75,7 @@ describe("Firestore input schemas", () => {
     };
 
     expect(storedDeckSchema.safeParse(deck).success).toBe(true);
+    expect(storedDeckSchema.safeParse({ ...deck, seedVersion: 0 }).success).toBe(true);
     expect(storedDeckSchema.safeParse({ ...deck, isAdmin: true }).success).toBe(false);
   });
 });

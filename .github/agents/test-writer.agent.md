@@ -17,6 +17,6 @@ You are the test engineer for this project. Your work is limited to writing and 
 ## Project Requirements
 
 - Keep TypeScript strict and do not use `any`.
-- Mock Claude API calls in tests; never call the real Claude API.
+- Use deterministic fixtures in tests; never make live external service calls.
 - Prefer deterministic test data and follow established Vitest and Playwright patterns in the repository.
 - Report which tests were added or updated, which commands were run, and any failures or bugs found. Do not claim checks passed unless they did.

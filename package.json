@@ -1,25 +1,30 @@
 {
-  "name": "memocard-smart-flashcards",
+  "name": "lexiai-vocabulary",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "next dev",
-    "firebase:emulators": "npx -y firebase-tools@latest --config firebase.json emulators:start --project demo-memocard --only auth,firestore --import=.firebase-data --export-on-exit=.firebase-data",
+    "firebase:emulators": "npx -y firebase-tools@latest --config firebase.json emulators:start --project demo-memocard --only auth,firestore,storage --import=.firebase-data --export-on-exit=.firebase-data",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run tests/schemas.test.ts",
-    "test:all": "npx -y firebase-tools@latest --config firebase.test.json emulators:exec --project demo-memocard --only firestore \"vitest run\"",
+    "test": "vitest run tests/schemas.test.ts tests/review-stats.test.ts tests/fsrs.test.ts tests/vocabulary-decks.test.ts tests/vocabulary-catalog.test.ts tests/cards-import.test.ts tests/avatar.test.ts",
+    "test:integration": "npx -y firebase-tools@latest --config firebase.test.json emulators:exec --project demo-memocard --only firestore,storage \"vitest run tests/firestore.rules.test.ts tests/storage.rules.test.ts\"",
+    "test:all": "npx -y firebase-tools@latest --config firebase.test.json emulators:exec --project demo-memocard --only firestore,storage \"vitest run\"",
     "test:rules": "npx -y firebase-tools@latest --config firebase.test.json emulators:exec --project demo-memocard --only firestore \"vitest run tests/firestore.rules.test.ts\"",
-    "test:e2e": "npx -y firebase-tools@latest --config firebase.test.json emulators:exec --project demo-memocard --only auth,firestore \"playwright test\""
+    "test:e2e": "npx -y firebase-tools@latest --config firebase.test.json emulators:exec --project demo-memocard --only auth,firestore,storage \"playwright test\""
   },
   "dependencies": {
     "firebase": "^12.13.0",
+    "lucide-react": "^1.77.0",
+    "motion": "^14.14.0",
     "next": "^16.0.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "recharts": "^3.11.0",
+    "ts-fsrs": "^5.4.2",
     "zod": "^4.1.0"
   },
   "devDependencies": {
