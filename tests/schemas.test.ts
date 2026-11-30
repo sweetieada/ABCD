@@ -5,6 +5,7 @@ import {
   cardInputSchema,
   cardUpdateSchema,
   deckInputSchema,
+  profileInputSchema,
   reviewGradeSchema,
   storedDeckSchema,
 } from "../lib/firestore/schemas";
@@ -77,5 +78,13 @@ describe("Firestore input schemas", () => {
     expect(storedDeckSchema.safeParse(deck).success).toBe(true);
     expect(storedDeckSchema.safeParse({ ...deck, seedVersion: 0 }).success).toBe(true);
     expect(storedDeckSchema.safeParse({ ...deck, isAdmin: true }).success).toBe(false);
+  });
+
+  it("validates profile display names against the 80-character Firestore rule limit", () => {
+    expect(profileInputSchema.parse({ displayName: "  學習者  " })).toEqual({
+      displayName: "學習者",
+    });
+    expect(profileInputSchema.safeParse({ displayName: "   " }).success).toBe(false);
+    expect(profileInputSchema.safeParse({ displayName: "a".repeat(81) }).success).toBe(false);
   });
 });

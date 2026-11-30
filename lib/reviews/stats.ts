@@ -76,3 +76,21 @@ export function countReviewedCards(
 
   return stats;
 }
+
+export function localDayKey(date: Date) {
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+export function calculateStreak(dates: Date[], now = new Date()) {
+  const reviewDays = new Set(dates.map((date) => localDayKey(date)));
+  const cursor = startOfDay(now);
+  if (!reviewDays.has(localDayKey(cursor))) {
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  let streak = 0;
+  while (reviewDays.has(localDayKey(cursor))) {
+    streak += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
+}

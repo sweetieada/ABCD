@@ -2,8 +2,9 @@
 
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { ensureUserProfile, getFirebaseAuthErrorMessage } from "@/lib/firebase/auth";
+import { getFirebaseErrorMessage } from "@/lib/firebase/errors";
 import { getFirebaseAuth } from "@/lib/firebase/client";
+import { ensureUserProfile } from "@/lib/firestore/profiles";
 
 type AuthContextValue = {
   user: User | null;
@@ -38,7 +39,7 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
           try {
             await ensureUserProfile(nextUser);
           } catch (profileError) {
-            if (active) setError(getFirebaseAuthErrorMessage(profileError));
+            if (active) setError(getFirebaseErrorMessage(profileError));
           } finally {
             if (active) setLoading(false);
           }
@@ -46,7 +47,7 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
       })
       .catch((initializationError: unknown) => {
         if (!active) return;
-        setError(getFirebaseAuthErrorMessage(initializationError));
+        setError(getFirebaseErrorMessage(initializationError));
         setLoading(false);
       });
 
